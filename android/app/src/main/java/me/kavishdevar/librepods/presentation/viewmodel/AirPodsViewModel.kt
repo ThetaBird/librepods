@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import me.kavishdevar.librepods.BuildConfig
 import me.kavishdevar.librepods.billing.BillingManager
+import me.kavishdevar.librepods.R
 import me.kavishdevar.librepods.bluetooth.AACPManager
 import me.kavishdevar.librepods.bluetooth.AACPManager.Companion.ControlCommandIdentifiers
 import me.kavishdevar.librepods.bluetooth.ATTCCCDHandles
@@ -198,6 +199,8 @@ class AirPodsViewModel(
         private set
 
     fun init(service: AirPodsService, controlRepo: ControlCommandRepository, sharedPreferences: SharedPreferences, appContext: Context) {
+        listeners.forEach { (id, listener) -> this.controlRepo.remove(id, listener) }
+        listeners.clear()
         this.service = service
         this.controlRepo = controlRepo
         this.sharedPreferences = sharedPreferences
@@ -321,11 +324,7 @@ class AirPodsViewModel(
             override fun onReceive(context: Context?, intent: Intent?) {
                 val action = intent?.action ?: return
                 if (!isDemoMode) when (action) {
-                    AirPodsNotifications.AIRPODS_L2CAP_CONNECTED -> {
-                        _uiState.update {
-                            it.copy(isLocallyConnected = true)
-                        }
-                    }
+                    AirPodsNotifications.AIRPODS_CONNECTED -> loadCurrentStatus()
 
                     AirPodsNotifications.AIRPODS_DISCONNECTED -> {
                         _uiState.update {
@@ -370,7 +369,14 @@ class AirPodsViewModel(
     fun setControlCommandValue(
         identifier: ControlCommandIdentifiers, value: ByteArray
     ) {
-        if (!isDemoMode) controlRepo.setValue(identifier, value)
+        if (!isDemoMode) {
+            if (!controlRepo.setValue(identifier, value)) {
+                Toast.makeText(appContext, R.string.airpods_write_failed, Toast.LENGTH_SHORT).show()
+                return
+            }
+            // The observer already published the write and may have received a newer device value.
+            if (identifier == ControlCommandIdentifiers.LISTENING_MODE_CONFIGS) return
+        }
         _uiState.update {
             it.copy(
                 controlStates = it.controlStates + (identifier to value)
@@ -466,7 +472,12 @@ class AirPodsViewModel(
                     isLocallyConnected = BluetoothConnectionManager.aacpSocket?.isConnected == true,
                     battery = service.getBattery(),
                     ancMode = controlRepo.getValue(ControlCommandIdentifiers.LISTENING_MODE)?.get(0)?.toInt() ?: 1,
-                    controlStates = controlRepo.getMap()
+                    controlStates = buildMap {
+                        service.savedLongPressModes?.let { modes ->
+                            put(ControlCommandIdentifiers.LISTENING_MODE_CONFIGS, byteArrayOf(modes.toByte()))
+                        }
+                        putAll(controlRepo.getMap())
+                    }
                 )
             }
         }
@@ -761,8 +772,9 @@ class AirPodsViewModel(
         } else {
             currentByte or modeBit
         }
-        setControlCommandByte(ControlCommandIdentifiers.LISTENING_MODE_CONFIGS, newValue.toByte())
-        sharedPreferences.edit { putInt("long_press_byte", newValue) }
+        if (newValue != currentByte) {
+            setControlCommandByte(ControlCommandIdentifiers.LISTENING_MODE_CONFIGS, newValue.toByte())
+        }
     }
 
     fun disconnect() {

@@ -544,7 +544,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                         }
                     } else {
                         val currentMode = ancNotification.status
-                        val configByte = sharedPreferences.getInt("long_press_byte", 0b0111)
+                        val configByte = savedLongPressModes ?: sharedPreferences.getInt("long_press_byte", 0b0111)
                         val allowOffModeValue =
                             aacpManager.controlCommandStatusList.find { it.identifier == AACPManager.Companion.ControlCommandIdentifiers.ALLOW_OFF_OPTION }
                         val allowOffMode =
@@ -853,8 +853,24 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         )
     }
 
+    private val longPressModesKey: String
+        get() = "long_press_byte_${device?.address ?: macAddress}"
+
+    val savedLongPressModes: Int?
+        get() = sharedPreferences.getInt(longPressModesKey, -1).takeIf { it >= 0 }
+
     @ExperimentalEncodingApi
     private fun initializeAACPManagerCallback() {
+        aacpManager.registerControlCommandListener(
+            AACPManager.Companion.ControlCommandIdentifiers.LISTENING_MODE_CONFIGS,
+            object : AACPManager.ControlCommandListener {
+                override fun onControlCommandReceived(controlCommand: AACPManager.ControlCommand) {
+                    val modes = controlCommand.value.first().toInt()
+                    sharedPreferences.edit { putInt(longPressModesKey, modes) }
+                }
+            }
+        )
+
         aacpManager.setPacketCallback(object : AACPManager.PacketCallback {
             @SuppressLint("MissingPermission")
             override fun onBatteryInfoReceived(batteryInfo: ByteArray) {

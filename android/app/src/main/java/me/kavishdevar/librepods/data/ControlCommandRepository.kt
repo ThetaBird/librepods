@@ -27,17 +27,13 @@ class ControlCommandRepository(
     fun getValue(
         identifier: ControlCommandIdentifiers
     ): ByteArray? {
-        return aacpManager.controlCommandStatusList
-            .find { it.identifier == identifier }
-            ?.value
+        return aacpManager.getControlCommandStatus(identifier)?.value
     }
 
     fun setValue(
         id: ControlCommandIdentifiers,
         value: ByteArray
-    ) {
-        aacpManager.sendControlCommand(id.value, value)
-    }
+    ): Boolean = aacpManager.sendControlCommand(id.value, value)
 
 
     fun observe(
